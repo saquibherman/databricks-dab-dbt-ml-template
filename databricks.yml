@@ -17,8 +17,6 @@ artifacts:
 variables:
   catalog: 
     default: "citibike_dev" 
-  dev_flag:
-    default: true
   # ML job (resources/citibike_ml_training.job.yml). CD passes the commit and branch so every
   # registered model version is traceable to the code that trained it.
   git_sha:
@@ -54,8 +52,6 @@ targets:
     variables:
       catalog: 
         default: "citibike_test"
-      dev_flag:
-        default: false
     permissions:
       - service_principal_name: 2fe62938-ee9d-493b-950a-ee3c6613099f
         level: CAN_MANAGE
@@ -70,8 +66,6 @@ targets:
     variables:
       catalog: 
         default: "citibike_prod"
-      dev_flag:
-        default: false
     permissions:
       - service_principal_name: 64872f30-cc2f-45b3-a709-3eac1c9ebbf9
         level: CAN_MANAGE
