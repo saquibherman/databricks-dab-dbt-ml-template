@@ -1,0 +1,48 @@
+# ML workflow settings (read by dab_project.ml.config.MLConfig).
+# Shared settings first, then one block per bundle target. "{env}" is replaced by the target name.
+# Jobs pass --catalog ${var.catalog}, which wins over the catalog below.
+
+environments:
+  dev:
+    catalog: citibike_dev
+  test:
+    catalog: citibike_test
+  prod:
+    catalog: citibike_prod
+    serving:
+      workload_size: Small
+      scale_to_zero: false # keep production warm
+
+schema: ml # created by dbt (dbt/models/ml); holds features, model, predictions and monitoring tables
+feature_table: trip_features # built by dbt from silver + bronze
+predictions_table: trip_duration_predictions
+model_name: trip_duration_model # registered as <catalog>.ml.trip_duration_model
+experiment_name: /Shared/citibike-trip-duration-{env}
+endpoint_name: citibike-trip-duration-{env}
+
+id_col: ride_id
+date_col: trip_start_date
+target: trip_duration_mins
+num_features:
+  - distance_km
+  - start_hour
+  - start_day_of_week
+  - is_weekend
+cat_features:
+  - start_station_name
+  - end_station_name
+  - rideable_type
+  - member_casual
+
+test_days: 7 # the last 7 days are the test set
+metric: rmse # a new model replaces the champion only if this metric is better on the same test set
+higher_is_better: false
+
+parameters: # HistGradientBoostingRegressor
+  learning_rate: 0.05
+  max_iter: 300
+  max_depth: 8
+
+serving:
+  workload_size: Small
+  scale_to_zero: true

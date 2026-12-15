@@ -1,4 +1,4 @@
-from pyspark.sql.functions import unix_timestamp, col
+from pyspark.sql.functions import col, unix_timestamp
 
 
 def get_trip_duration_mins(spark, df, start_col, end_col, output_col):

@@ -1,0 +1,97 @@
+resources:
+  jobs:
+    citibike_ml_training:
+      name: citibike_ml_training
+      # Train -> (deploy only if the new model beats @champion) ; score the latest data -> refresh the monitor.
+      # Reads the feature table <catalog>.ml.trip_features, built by dbt in citibike_etl_pipeline_nb (task 03_gold_dbt).
+      # All tasks run on serverless with the dab_project wheel (src/dab_project/ml).
+      performance_target: STANDARD
+      schedule:
+        quartz_cron_expression: "0 0 6 ? * MON" # Mondays 06:00
+        timezone_id: "Europe/Stockholm"
+        pause_status: ${var.ml_schedule_pause_status}
+      tags:
+        project: citibike
+        component: ml
+      tasks:
+        - task_key: train_register
+          environment_key: ml_env
+          spark_python_task:
+            python_file: ../citibike_ml/scripts/01_train_register.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/citibike_ml/ml_config.yml
+              - --env
+              - ${bundle.target}
+              - --catalog
+              - ${var.catalog}
+              - --git_sha
+              - ${var.git_sha}
+              - --branch
+              - ${var.branch}
+              - --job_run_id
+              - "{{job.run_id}}"
+
+        - task_key: model_updated
+          depends_on:
+            - task_key: train_register
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.train_register.values.model_updated}}"
+            right: "1"
+
+        - task_key: deploy_endpoint
+          depends_on:
+            - task_key: model_updated
+              outcome: "true"
+          environment_key: ml_env
+          spark_python_task:
+            python_file: ../citibike_ml/scripts/02_deploy_endpoint.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/citibike_ml/ml_config.yml
+              - --env
+              - ${bundle.target}
+              - --catalog
+              - ${var.catalog}
+
+        - task_key: batch_score
+          depends_on:
+            - task_key: train_register
+          environment_key: ml_env
+          spark_python_task:
+            python_file: ../citibike_ml/scripts/03_batch_score.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/citibike_ml/ml_config.yml
+              - --env
+              - ${bundle.target}
+              - --catalog
+              - ${var.catalog}
+              - --days
+              - "1"
+
+        - task_key: refresh_monitor
+          depends_on:
+            - task_key: batch_score
+          environment_key: ml_env
+          spark_python_task:
+            python_file: ../citibike_ml/scripts/04_refresh_monitor.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/citibike_ml/ml_config.yml
+              - --env
+              - ${bundle.target}
+              - --catalog
+              - ${var.catalog}
+              - --assets_dir
+              - ${workspace.root_path}/monitoring
+
+      environments:
+        - environment_key: ml_env
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl # dab_project + its ML dependencies (pyproject.toml [project].dependencies)
+      queue:
+        enabled: true

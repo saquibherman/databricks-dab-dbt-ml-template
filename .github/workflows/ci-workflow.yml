@@ -78,6 +78,28 @@ jobs:
           path: pytest-results.xml
           retention-days: 14
 
+  lint:
+    name: Python lint + format (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: '0.12.18'
+
+      # Ruff is pinned: new releases add rules, which would fail CI without any code change.
+      # Settings (line length, per-file ignores) come from [tool.ruff] in pyproject.toml.
+      - name: Ruff check
+        run: uvx ruff@0.17.7 check --output-format=github src tests citibike_ml
+
+      - name: Ruff format check
+        run: uvx ruff@0.17.7 format --check --diff src tests citibike_ml
+
   dbt_checks:
     name: dbt checks (parse + format)
     runs-on: ubuntu-latest

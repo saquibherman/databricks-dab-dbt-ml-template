@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Bronze layer produced by the PySpark notebook task `01_bronze_citibike` (raw Citi Bike CSV).
+      Read by the ML feature model for columns that silver does not keep (coordinates, bike and rider type).
+    database: "{{ target.catalog }}"
+    schema: "01_bronze"
+    tables:
+      - name: jc_citibike
+        description: Raw Citi Bike trips, one row per ride.
+        columns:
+          - name: ride_id
+            description: Unique ride identifier.
+            data_tests:
+              - not_null

@@ -26,3 +26,10 @@ models:
       +materialized: table
       +file_format: delta
       +tags: ["gold"]
+    # Feature table for the ML job (citibike_ml/). Schema `ml` also holds the registered model,
+    # predictions and monitoring tables, which the ML job creates.
+    ml:
+      +schema: "ml"
+      +materialized: table
+      +file_format: delta
+      +tags: ["ml"]

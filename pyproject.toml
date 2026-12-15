@@ -9,6 +9,13 @@ dependencies = [
     #
     # LIMITATION: for pipelines, dependencies are cached during development;
     # add dependencies to the 'environment' section of your pipeline.yml file instead
+    #
+    # ML framework (src/dab_project/ml), installed with the wheel in the ML job's serverless environment.
+    # Ranges match Databricks Runtime 18 LTS; keep requirements-pyspark.txt in step.
+    "mlflow-skinny>=3.8,<4",
+    "scikit-learn>=1.6,<1.7",
+    "databricks-sdk>=0.67",
+    "pyyaml>=6",
 ]
 
 [dependency-groups]
@@ -51,6 +58,10 @@ exclude = ["**/.venv*/**", "**/target/**", "**/dbt_packages/**", "**/logs/**"]
 
 [tool.ruff]
 line-length = 120
+
+[tool.ruff.lint.per-file-ignores]
+# Databricks notebooks display a cell's last expression (e.g. a bare `df`), so it is not useless there.
+"**/notebooks/*.py" = ["B018"]
 
 # managed by databricks environments setup-local — do not edit
 [tool.uv]

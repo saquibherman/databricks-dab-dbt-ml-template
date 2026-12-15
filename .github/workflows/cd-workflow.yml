@@ -19,6 +19,10 @@ env:
   DATABRICKS_CLI_VERSION: '1.26.0'
   UV_VERSION: '0.12.18'
   PYTHON_VERSION: '3.12' # matches Databricks Runtime 18 LTS
+  # Bundle variables for the ML job: every registered model version is tagged with the commit and
+  # branch that trained it (citibike_ml/scripts/01_train_register.py).
+  BUNDLE_VAR_git_sha: ${{ github.sha }}
+  BUNDLE_VAR_branch: ${{ github.ref_name }}
 
 jobs:
   cd-deploy-test:

@@ -1,8 +1,8 @@
-# This is a Declarative Automation Bundle definition for dab_dbt_project.
+# This is a Declarative Automation Bundle definition for dab_dbt_ml_project.
 # See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
 bundle:
-  name: dab_dbt_project
-  uuid: 6c804e9f-cd6b-42b8-ab68-e71d4e5edfab
+  name: dab_dbt_ml_project
+  uuid: c79fed6d-c485-48bd-a2f3-e26b8f8d5ccc
 
 include:
   - resources/*.yml
@@ -19,6 +19,17 @@ variables:
     default: "citibike_dev" 
   dev_flag:
     default: true
+  # ML job (resources/citibike_ml_training.job.yml). CD passes the commit and branch so every
+  # registered model version is traceable to the code that trained it.
+  git_sha:
+    description: Commit that the deployed code was built from
+    default: local
+  branch:
+    description: Branch that the deployed code was built from
+    default: local
+  ml_schedule_pause_status:
+    description: Weekly retraining schedule; set to UNPAUSED in a target when it should retrain automatically
+    default: PAUSED
 
 targets:
   dev:

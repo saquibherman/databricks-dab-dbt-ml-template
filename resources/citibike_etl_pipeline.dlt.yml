@@ -1,7 +1,7 @@
 resources:
   pipelines:
     pipeline_citibike_etl_pipeline:
-      name: citibike_etl_pipeline_dlt_dbt_repo
+      name: citibike_etl_pipeline_dlt_dbt_ml
       configuration:
         catalog: "${var.catalog}"
       libraries:

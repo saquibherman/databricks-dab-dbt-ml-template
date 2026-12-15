@@ -30,6 +30,15 @@ pytz==2024.1
 tzdata==2024.1
 six==1.17.0
 
+# ML framework (src/dab_project/ml), DBR 18 versions; matches [project].dependencies in pyproject.toml
+scikit-learn==1.6.1
+scipy==1.15.3
+joblib==1.4.2
+threadpoolctl==3.5.0
+mlflow-skinny==3.8.1
+databricks-sdk==0.67.0
+pyyaml==6.0.2
+
 # Jupyter kernel (run notebooks with this venv)
 ipykernel==6.29.5
 ipython==8.30.0

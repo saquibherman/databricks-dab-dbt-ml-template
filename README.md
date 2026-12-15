@@ -1,6 +1,12 @@
-# dab_dbt_project
+# dab_dbt_ml_project
 
-Databricks Declarative Automation Bundle (DAB) template with CI/CD, PySpark and **dbt**.
+Databricks Declarative Automation Bundle (DAB) template for **data engineering and machine learning**:
+CI/CD, PySpark, **dbt**, and an **MLOps framework** (MLflow, Unity Catalog model registry, Model Serving,
+Lakehouse Monitoring). Based on [databricks-dab-dbt-template](https://github.com/saquibherman/databricks-dab-dbt-template).
+
+The example runs end to end on Citi Bike data: the medallion pipeline builds the data and an ML feature
+table, then the ML job trains, registers, serves and monitors a model that predicts trip duration.
+
 The Citi Bike medallion pipeline runs as one Databricks job:
 
 | Layer  | Built by                                   | Output                         |
@@ -9,14 +15,18 @@ The Citi Bike medallion pipeline runs as one Databricks job:
 | Silver | PySpark notebook `02_silver_citibike` (+ `dab_project` wheel) | `<catalog>.02_silver.jc_citibike` |
 | Gold   | **dbt** task `03_gold_dbt` (`dbt build`)   | `<catalog>.03_gold.daily_ride_summary`, `daily_station_performance` |
 
-`<catalog>` is `citibike_dev` / `citibike_test` / `citibike_prod` per bundle target.
+| ML features | **dbt** model `trip_features` (same task) | `<catalog>.ml.trip_features` |
 
-* `src/`: Python package `dab_project` (shared PySpark code, built as a wheel).
+`<catalog>` is `citibike_dev` / `citibike_test` / `citibike_prod` per bundle target.
+The ML job `citibike_ml_training` then works from the feature table (see [ML workflow](#ml-workflow)).
+
+* `src/`: Python package `dab_project` (shared PySpark code and the ML framework in `dab_project/ml`, built as a wheel).
 * `citibike_etl/`: bronze/silver notebooks and a Lakeflow declarative pipeline variant.
-* `dbt/`: dbt project for the gold layer (see [dbt](#dbt-gold-layer)).
+* `citibike_ml/`: ML job scripts, `ml_config.yml` and a development notebook.
+* `dbt/`: dbt project for the gold layer and the ML feature table (see [dbt](#dbt-gold-layer)).
 * `resources/`: job, pipeline and cluster definitions.
-* `tests/`: PySpark unit tests (pytest).
-* `.github/workflows/`: CI (pytest + dbt checks on pull requests) and CD (deploy test, then prod).
+* `tests/`: PySpark and ML unit tests (pytest).
+* `.github/workflows/`: CI (pytest, ruff lint + format, dbt checks on pull requests) and CD (deploy test, then prod).
 
 
 ## Getting started
@@ -108,6 +118,13 @@ UV_PROJECT_ENVIRONMENT=.venv_dbc uv run pytest                  # same, via uv
 
 Or activate an environment (`source .venv_pyspark/bin/activate`) and run `pytest`.
 
+Lint and format like CI (ruff is pinned there; settings in `[tool.ruff]` in `pyproject.toml`):
+
+```bash
+uvx ruff@0.17.7 check src tests citibike_ml
+uvx ruff@0.17.7 format src tests citibike_ml
+```
+
 - `--no-project` is required for `.venv_pyspark`: otherwise `uv run` syncs the project into it and
   installs `databricks-connect`, which conflicts with `pyspark`.
 - `uv run` syncs `.venv_dbc` to `uv.lock` first, removing packages installed by hand; add packages
@@ -177,6 +194,77 @@ Format SQL with sqlfmt (CI checks it): `.venv_dbt/bin/sqlfmt dbt`
 
 Keep `dbt-databricks` / `dbt-core` versions in `requirements-dbt.txt` and the `dbt_env` environment
 in `resources/citibike_etl_pipeline_nb.job.yml` in sync.
+
+## ML workflow
+
+The ML layer follows one rule: **notebooks for exploring, the package for everything that runs in a job.**
+
+```
+citibike_ml/
+├── ml_config.yml               # features, label, model and endpoint names, parameters; one block per target
+├── notebooks/ml_development.py # explore features, try parameters (logs MLflow runs, never registers)
+└── scripts/                    # job tasks, thin wrappers around src/dab_project/ml
+    ├── 01_train_register.py
+    ├── 02_deploy_endpoint.py
+    ├── 03_batch_score.py
+    └── 04_refresh_monitor.py
+src/dab_project/ml/
+├── config.py      # MLConfig: loads ml_config.yml for a target
+├── features.py    # read the feature table, time-based train/test split
+├── model.py       # scikit-learn pipeline, metrics, champion/challenger decision
+├── registry.py    # MLflow logging, Unity Catalog registration, @champion alias
+├── serving.py     # create or update the Model Serving endpoint (with an inference table)
+└── monitoring.py  # batch scoring and the Lakehouse monitor on the predictions table
+```
+
+### The job `citibike_ml_training`
+
+```
+train_register ──> model_updated? ──true──> deploy_endpoint
+      │
+      └──> batch_score ──> refresh_monitor
+```
+
+| Task | What it does |
+|------|--------------|
+| `train_register` | Trains on all but the last `test_days`, evaluates on the rest, logs the run to the MLflow experiment and registers `<catalog>.ml.trip_duration_model`. Scores the current `@champion` on the same test set; the new version becomes `@champion` only if its `metric` is better. Tags the run with `git_sha`, `branch` and `job_run_id`, and logs the train and test splits as MLflow datasets on the feature table, so the model version shows its training data in Unity Catalog lineage (the table's Delta version is not recorded on serverless). |
+| `model_updated` | Condition task on the `model_updated` task value: deploy only when the champion changed. |
+| `deploy_endpoint` | Serves `@champion` on `citibike-trip-duration-<target>`. A new endpoint gets an inference table (`<catalog>.ml.citibike_trip_duration_<target>_payload`). Then a smoke test sends 5 feature rows to the endpoint; the task fails unless it returns one finite prediction per row. |
+| `batch_score` | Scores the latest day of features with `@champion` and appends to `<catalog>.ml.trip_duration_predictions` (prediction, label, model version, time). |
+| `refresh_monitor` | Creates a Lakehouse monitor (regression inference log) on the predictions table on the first run, refreshes it afterwards. Metrics land in `..._profile_metrics` / `..._drift_metrics`, with a dashboard under `<bundle root>/monitoring`. |
+
+Run it after the ETL job has built `trip_features`:
+
+```bash
+databricks bundle deploy --target dev
+databricks bundle run citibike_etl_pipeline_nb --target dev   # builds ml.trip_features (dbt)
+databricks bundle run citibike_ml_training --target dev
+```
+
+The weekly schedule is paused in every target (`ml_schedule_pause_status`); set it to `UNPAUSED` in a
+target to retrain automatically. CD sets `git_sha` and `branch` through `BUNDLE_VAR_*`.
+
+### Adapting it to your own model
+
+1. Build a feature table with dbt in `dbt/models/ml/` (one row per entity, features plus label).
+2. Point `citibike_ml/ml_config.yml` at it: table, `id_col`, `date_col`, `target`, `num_features`, `cat_features`.
+3. Change the estimator in `src/dab_project/ml/model.py` (`build_pipeline`), and `metric` / `higher_is_better`
+   in the config. For classification, also change `evaluate` and the monitor's `problem_type` in `monitoring.py`.
+4. Try it in `citibike_ml/notebooks/ml_development.py`, add tests in `tests/test_ml_*.py`, then deploy.
+
+### Permissions in test and prod
+
+The job runs as the target's service principal. Besides the grants for the ETL job, it needs:
+
+* Unity Catalog on `<catalog>.ml`: `USE SCHEMA`, `CREATE TABLE` and `CREATE MODEL`.
+  dbt creates the schema, so the principal that runs dbt needs `CREATE SCHEMA` on the catalog.
+* Workspace: permission to create serving endpoints, and write access to `/Shared` for the MLflow
+  experiment `/Shared/citibike-trip-duration-<target>`.
+
+### Local runs
+
+The ML tests run like the others (`pytest`, local Spark or Databricks Connect). They use a temporary
+local MLflow store, so no workspace is needed. `mlflow-skinny` has no SQL backend; use a `file:` store.
 
 ## Building the wheel
 

@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: trip_features
+    description: >
+      Feature table for the trip-duration model: one row per completed ride with the features and the
+      label `trip_duration_mins`. Settings for the model live in citibike_ml/ml_config.yml.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: ride_id
+        data_type: string
+        data_tests:
+          - not_null
+          - unique:
+              config:
+                severity: warn
+      - name: trip_start_date
+        data_type: date
+        data_tests:
+          - not_null
+      - name: start_station_name
+        data_type: string
+      - name: end_station_name
+        data_type: string
+      - name: rideable_type
+        data_type: string
+      - name: member_casual
+        data_type: string
+      - name: start_hour
+        data_type: int
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+                quote: false
+      - name: start_day_of_week
+        data_type: int
+        description: 1 = Sunday ... 7 = Saturday (Spark dayofweek).
+      - name: is_weekend
+        data_type: int
+      - name: distance_km
+        data_type: double
+        data_tests:
+          - assert_non_negative
+      - name: trip_duration_mins
+        data_type: double
+        description: Label. Ride duration in minutes, between 0 and 180.
+
+unit_tests:
+  - name: test_trip_features_time_parts_distance_and_filters
+    description: Hour, weekend flag and distance are derived correctly; unusable rides are dropped.
+    model: trip_features
+    given:
+      - input: source("silver", "jc_citibike")
+        rows:
+          - {ride_id: r1, trip_start_date: "2025-03-08", started_at: "2025-03-08 17:30:00", start_station_name: A, end_station_name: B, trip_duration_mins: 12.5}
+          - {ride_id: r2, trip_start_date: "2025-03-10", started_at: "2025-03-10 08:05:00", start_station_name: A, end_station_name: A, trip_duration_mins: 3.0}
+          - {ride_id: r3, trip_start_date: "2025-03-10", started_at: "2025-03-10 09:00:00", start_station_name: A, end_station_name: B, trip_duration_mins: 400.0}
+          - {ride_id: r4, trip_start_date: "2025-03-10", started_at: "2025-03-10 09:00:00", start_station_name: A, end_station_name: null, trip_duration_mins: 10.0}
+      - input: source("bronze", "jc_citibike")
+        rows:
+          - {ride_id: r1, rideable_type: classic_bike, member_casual: member, start_lat: 40.0, start_lng: -74.0, end_lat: 40.01, end_lng: -74.0}
+          - {ride_id: r2, rideable_type: electric_bike, member_casual: casual, start_lat: 40.0, start_lng: -74.0, end_lat: 40.0, end_lng: -74.0}
+          - {ride_id: r3, rideable_type: classic_bike, member_casual: member, start_lat: 40.0, start_lng: -74.0, end_lat: 40.01, end_lng: -74.0}
+          - {ride_id: r4, rideable_type: classic_bike, member_casual: member, start_lat: 40.0, start_lng: -74.0, end_lat: 40.01, end_lng: -74.0}
+    expect:
+      rows:
+        - {ride_id: r1, start_hour: 17, start_day_of_week: 7, is_weekend: 1, distance_km: 1.112, trip_duration_mins: 12.5}
+        - {ride_id: r2, start_hour: 8, start_day_of_week: 2, is_weekend: 0, distance_km: 0.0, trip_duration_mins: 3.0}

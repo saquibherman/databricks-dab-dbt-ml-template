@@ -24,3 +24,7 @@ scratch/**
 dbt/target/
 dbt/dbt_packages/
 dbt/logs/
+
+# --- MLflow local runs (tests use a temporary store; these catch stray local runs) ---
+mlruns/
+mlflow.db
