@@ -14,7 +14,6 @@ resources:
         - notebook:
             path: ../citibike_etl/dlt/03_gold/03_gold_citibike_daily_station_performance.ipynb
       schema: default
-      development: "${var.dev_flag}"
       photon: true
       catalog: "${var.catalog}"
       serverless: true
